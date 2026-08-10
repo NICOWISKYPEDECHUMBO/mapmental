@@ -241,6 +241,14 @@
         .cdTable th, .cdTable td { padding:6px 8px; border-bottom:1px solid #3a3a3a; text-align:left; }
         .cdTable th { color:#7be0a0; font-size:11px; text-transform:uppercase; }
         .cdTable tfoot td { font-weight:bold; color:#7be0a0; border-top:2px solid #555; }
+
+        .cdRemessa { margin-bottom:12px; }
+        .cdRemessa label { font-size:12px; color:#aaa; display:block; margin-bottom:4px; }
+        .cdRemessaRow { display:flex; gap:8px; }
+        .cdRemessaRow input {
+            flex:1; background:#1c1c1c; color:#eee; border:1px solid #444;
+            border-radius:6px; padding:8px; font-size:13px; box-sizing:border-box;
+        }
     </style>
 </head>
 <body>
@@ -1484,19 +1492,48 @@ function renderMaskPreview(){
     });
 }
 
-function openShotModal(target){
-    pendingShot = target;
+function openShotModal(spot, nomeBoneco, guiaExistente){
+    pendingShot = { x: spot.x, y: spot.y, name: nomeBoneco || 'GUIA' };
     document.getElementById('maskText').value = '';
     document.getElementById('maskRemessa').value = '';
-    maskState = null;
+    // se o boneco já tinha dados (ex: veio de JSON), pré-preenche a prévia
+    if (guiaExistente && (guiaExistente.nGuia || (guiaExistente.exames && guiaExistente.exames.length))) {
+        maskState = {
+            nome: guiaExistente.nome || '',
+            nGuia: guiaExistente.nGuia || '',
+            guiaSIASS: guiaExistente.guiaSIASS || '',
+            remessa: guiaExistente.remessa || '',
+            exames: (guiaExistente.exames||[]).map(e => ({
+                codigo: '', descricao: e.nome, qtd: e.qtd || 1,
+                selKey: e.tabela ? (e.tabela + '||' + normTxt(e.nome)) : '',
+                nome: e.nome, tabela: e.tabela, val: e.val
+            }))
+        };
+        document.getElementById('maskRemessa').value = maskState.remessa || '';
+    } else {
+        maskState = null;
+    }
     renderMaskPreview();
     document.getElementById('maskModal').classList.add('open');
     document.getElementById('maskText').focus();
 }
 
+// nasce a flor no lugar do boneco (chamado ao confirmar/fechar o modal)
+function growFlower(spot, guia){
+    createBloomBurst(spot.x, spot.y - 40);
+    const fl = new Flower(spot.x, spot.y, guia);
+    fl.id = ++gameState.flowerSeq;
+    fl.growth = 0;
+    gameState.flowers.push(fl);
+}
+
 function closeMaskModal(){
     document.getElementById('maskModal').classList.remove('open');
-    pendingShot = null;   // cancela o tiro: boneco continua vivo
+    // o boneco já virou anjo; se fechar sem colar, nasce uma flor só com o nome
+    if (pendingShot) {
+        growFlower(pendingShot, { nome: pendingShot.name || 'GUIA', nGuia:'', remessa:'', exames:[], valor:0 });
+    }
+    pendingShot = null;
     maskState = null;
 }
 
@@ -1515,11 +1552,11 @@ function confirmShot(){
         exames,
         valor: guiaTotal()
     };
-    const target = pendingShot;
+    const spot = pendingShot;
     document.getElementById('maskModal').classList.remove('open');
     pendingShot = null;
     maskState = null;
-    bloomTarget(target, guia);
+    growFlower(spot, guia);
 }
 
 // ============================================================
@@ -1584,7 +1621,7 @@ function createCanteiro(){
     const id = ++gameState.canteiroSeq;
     const cx = 400 + (gameState.canteiros.length % 4) * 850;
     const cy = STREET_Y_START + 140 + Math.floor(gameState.canteiros.length / 4) * 500;
-    const canteiro = { id, nome: nome.trim() || sugestao, x: cx, y: cy };
+    const canteiro = { id, nome: nome.trim() || sugestao, x: cx, y: cy, remessa: (fs[0].guia.remessa || '') };
     gameState.canteiros.push(canteiro);
 
     // arruma as flores em grade dentro do canteiro
@@ -1610,8 +1647,9 @@ function renderCanteiroList(){
     box.classList.add('open');
     box.innerHTML = '<div class="clTitle">🌱 CANTEIROS</div>' + gameState.canteiros.map(c => {
         const n = canteiroFlores(c.id).length;
+        const rem = c.remessa ? ('<div style="color:#7ab8ff;font-size:11px">Remessa: '+c.remessa+'</div>') : '';
         return '<div class="clItem" data-id="'+c.id+'">'
-             + '<span>'+c.nome+' <em style="color:#888">('+n+')</em></span>'
+             + '<span>'+c.nome+' <em style="color:#888">('+n+')</em>'+rem+'</span>'
              + '<b>'+brMoney(canteiroTotal(c.id))+'</b></div>';
     }).join('');
     box.querySelectorAll('.clItem').forEach(it => {
@@ -1629,10 +1667,23 @@ function openCanteiroDetail(id){
         return '<tr><td>'+(g.nome||'—')+'</td><td>'+(g.nGuia||'—')+'</td><td>'+(g.remessa||'—')+'</td><td style="text-align:right">'+brMoney(g.valor||0)+'</td></tr>';
     }).join('');
     document.getElementById('cdBody').innerHTML =
-        '<table class="cdTable"><thead><tr><th>Nome</th><th>Guia</th><th>Remessa</th><th style="text-align:right">Valor</th></tr></thead>'
+        '<div class="cdRemessa">'
+      +   '<label>Remessa do canteiro</label>'
+      +   '<div class="cdRemessaRow">'
+      +     '<input type="text" id="cdRemessaInput" placeholder="Digite o nº da remessa" value="'+(c.remessa||'')+'">'
+      +     '<button class="btn btn-green" id="btnCdSaveRemessa">Salvar</button>'
+      +   '</div>'
+      + '</div>'
+      + '<table class="cdTable"><thead><tr><th>Nome</th><th>Guia</th><th>Remessa</th><th style="text-align:right">Valor</th></tr></thead>'
       + '<tbody>'+linhas+'</tbody>'
       + '<tfoot><tr><td colspan="3">TOTAL ('+flores.length+' guias)</td><td style="text-align:right">'+brMoney(canteiroTotal(id))+'</td></tr></tfoot></table>';
     document.getElementById('canteiroModal').classList.add('open');
+
+    document.getElementById('btnCdSaveRemessa').addEventListener('click', () => {
+        c.remessa = document.getElementById('cdRemessaInput').value.trim();
+        renderCanteiroList();
+        document.getElementById('cdTitle').textContent = '🌱 ' + c.nome;
+    });
 }
 function closeCanteiroModal(){ document.getElementById('canteiroModal').classList.remove('open'); }
 
@@ -1662,15 +1713,20 @@ function drawCanteiro(ctx, c){
     ctx.strokeStyle = '#7be0a0';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(-150, -150, 300, 46, 8);
+    ctx.roundRect(-150, -166, 300, 62, 8);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = 'bold 18px Roboto';
-    ctx.fillText(c.nome, 0, -136);
+    ctx.fillText(c.nome, 0, -150);
+    if (c.remessa) {
+        ctx.fillStyle = '#7ab8ff';
+        ctx.font = 'bold 13px Roboto';
+        ctx.fillText('Remessa: ' + c.remessa, 0, -132);
+    }
     ctx.fillStyle = '#7be0a0';
     ctx.font = 'bold 16px Roboto';
-    ctx.fillText(brMoney(total) + '  ·  ' + flores.length + ' guias', 0, -116);
+    ctx.fillText(brMoney(total) + '  ·  ' + flores.length + ' guias', 0, -114);
     ctx.restore();
 }
 
@@ -1813,19 +1869,22 @@ function tryShoot() {
 
     if (hit !== -1) {
         const target = gameState.targets[hit];
-        const g = target.guia;
-        const jaTemDados = g && (g.valor > 0 || (g.exames && g.exames.length) || g.nGuia);
-        if (jaTemDados) {
-            bloomTarget(target, g);          // já tem máscara -> vira flor direto
-        } else {
-            openShotModal(target);           // pede a máscara desse boneco
-        }
+        const spot = { x: target.x, y: target.y };
+        const guiaExistente = target.guia;
+        const nomeBoneco = target.name;
+
+        // 1) ossos  2) anjo  3) remove o boneco
+        killBoneco(target);
+
+        // 4) abre o modal pra colar a máscara desse boneco (flor nasce ao confirmar)
+        if (gameState.isSniperMode) toggleSniperMode(); // sai da mira pra usar o modal
+        openShotModal(spot, nomeBoneco, guiaExistente);
     }
 }
 
-// Transforma um boneco em flor com os dados da guia
-function bloomTarget(target, guiaData) {
-    createBloomBurst(target.x, target.y - 40);
+// Mata o boneco: explosão de ossos + anjo sobe pro contador + remove
+function killBoneco(target) {
+    createExplosion(target.x, target.y - 50);   // ossos
 
     const currentInterval = gameState.clockTime - gameState.lastKillClockTime;
     if (gameState.lastInterval !== null) {
@@ -1842,16 +1901,8 @@ function bloomTarget(target, guiaData) {
     const screenY = (target.y - 80 - gameState.cameraY) * gameState.zoomLevel + canvas.height/2;
     gameState.angels.push(new Angel(screenX, screenY));
 
-    const fl = new Flower(target.x, target.y, guiaData);
-    fl.id = ++gameState.flowerSeq;
-    fl.growth = 0;
-    gameState.flowers.push(fl);
-
     const i = gameState.targets.indexOf(target);
     if (i >= 0) gameState.targets.splice(i, 1);
-
-    gameState.cameraX += (Math.random()-0.5) * 20;
-    gameState.cameraY += (Math.random()-0.5) * 20;
 }
 
 function createExplosion(x, y) {
